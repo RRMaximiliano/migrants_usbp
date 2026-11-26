@@ -11,18 +11,78 @@ knitr::opts_chunk$set(
 )
 
 library(tidyverse)
-data <- read_rds("Data/clean/apprehensions_2007_2020.rds")
+apprehensions <- read_rds("Data/clean/apprehensions_2007_2020.rds")
+apprehensions_t8 <- read_rds("Data/clean/apprehensions_t8_fy2019_fy2024td.rds")
+encounters <- read_rds("Data/clean/encounters_monthly_fy2020_fy2027.rds")
 ```
 
 # Migrants (USBC)
 
+U.S. Border Patrol apprehensions by citizenship, sector, and fiscal year, plus
+monthly CBP encounters. Fiscal year runs from October of one calendar year
+through September 30 of the next.
+
+## Pipeline
+
+1. `00_download_data.R` downloads the public CBP files listed in its registry
+   into `Data/raw/cbp/`. It skips files that already exist.
+2. `00_extract_data.R` builds the three datasets below and checks them against
+   the totals printed in each source. It stops if CBP revises a file and a
+   check no longer holds.
+3. `01_nicaragua.R` draws the Nicaragua figures in `Figs/`.
+
+## Datasets
+
+### `Data/clean/apprehensions_2007_2020.rds`
+
+USBP apprehensions by citizenship and sector, FY2007 to FY2020, from the
+USBORD_3 tables in `Data/excel/`. One row per year, country, and sector, with
+columns `year`, `country`, `region` (Southwest, Northern, Coastal), `border`
+(sector code), and `migrants`. Blank cells are `NA`. FY2007 to FY2019 count
+Title 8 apprehensions of deportable migrants. FY2020 counts Title 8
+apprehensions plus Title 42 expulsions from March 2020 on.
+
 ```{r}
-data
+apprehensions
+```
+
+### `Data/clean/apprehensions_t8_fy2019_fy2024td.rds`
+
+USBP Title 8 apprehensions of deportable migrants by citizenship and sector,
+FY2019 to FY2024, from CBP's FOIA release
+`usbp_apps_by_citizenship_and_sector_only_fy19-fy24td_to_aug_13.xlsx`. Same
+columns as above. FY2024 stops at August 13, 2024. Title 42 expulsions are not
+included, so FY2020 here differs from FY2020 in the dataset above. FY2019
+matches it cell by cell. The file spells Turkey as Turkiye.
+
+```{r}
+apprehensions_t8 %>% count(year, wt = migrants, name = "apprehensions")
+```
+
+### `Data/clean/encounters_monthly_fy2020_fy2027.rds`
+
+Monthly nationwide encounters, October 2019 to the latest month CBP has
+published, from CBP's Nationwide Encounters files (`nationwide-encounters-*-aor.csv`).
+Covers both components (U.S. Border Patrol and the Office of Field
+Operations), both authorities (Title 8 and Title 42), area of responsibility,
+demographic, and encounter type. Citizenship has 21 named countries plus
+`OTHER`. `month` is the first day of the calendar month. Each fiscal year comes
+from the newest file that covers it, and `vintage` names that file.
+
+```{r}
+encounters
+encounters %>%
+  count(fiscal_year, component, authority, wt = encounters) %>%
+  pivot_wider(names_from = authority, values_from = n, values_fill = 0)
 ```
 
 ## Nicaragua
 
+Nationwide encounters of Nicaraguans, all components, Title 8 and Title 42.
+The yearly figure uses the apprehensions panel for FY2007 to FY2019.
+
 ```{r, echo = FALSE}
 knitr::include_graphics("Figs/encounters.png")
+knitr::include_graphics("Figs/regyear_encounters.png")
 knitr::include_graphics("Figs/encounters_yearly.png")
 ```
