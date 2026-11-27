@@ -34,3 +34,12 @@ vignettes/*.pdf
 # Temporary files created by R markdown
 *.utf8.md
 *.knit.md
+
+# CBP person-level FOIA files (many exceed GitHub's 100 MB limit)
+Data/raw/foia/
+
+# macOS
+.DS_Store
+
+# Superseded downloads kept locally
+Data/raw/archive/

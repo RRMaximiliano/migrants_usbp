@@ -211,3 +211,139 @@ write_rds(
   encounters,
   here("Data", "clean", "encounters_monthly_fy2020_fy2027.rds")
 )
+
+# Gotaways and turnbacks FY2019-2026TD (FOIA) -----------------------------
+# Nationwide USBP counts by day; the file has no sector detail. The daily
+# sheet has title rows, then a header row (FY, "(b)(7)(E) Date" as an Excel
+# serial, GA, TB) and one row per day. The other sheets print monthly and
+# fiscal-year totals. The newest file runs to May 20, 2026, so May 2026 is
+# a partial month and FY2026 a partial year; month_complete flags this.
+
+read_gotaways <- function(path, sheet) {
+  raw <- read_xlsx(
+    path, sheet = sheet, col_names = FALSE, col_types = "text",
+    .name_repair = "minimal"
+  )
+  header_row <- which(apply(raw, 1, \(r) "FY" %in% r))[1]
+  header <- as.character(raw[header_row, ])
+  rows <- raw[-seq_len(header_row), ]
+  rows <- rows[!is.na(rows[[which(header == "FY")]]), ]
+
+  out <- tibble(
+    fiscal_year = as.integer(str_extract(rows[[which(header == "FY")]], "\\d{4}")),
+    date = as.Date(as.numeric(rows[[str_which(header, "Date$")]]), origin = "1899-12-30"),
+    gotaway = as.numeric(rows[[which(header == "GA")]]),
+    turnback = as.numeric(rows[[which(header == "TB")]])
+  )
+
+  # One row per day with no gaps, each in the fiscal year its date implies.
+  stopifnot(
+    !anyNA(out),
+    all(diff(out$date) == 1),
+    out$fiscal_year == year(out$date) + (month(out$date) >= 10)
+  )
+  out
+}
+
+# Printed totals: a label column (month, "Nationwide Total", or fiscal year)
+# followed by GA and TB columns. In the monthly sheet the fiscal year sits
+# above each GA column; in the yearly sheet it is the label.
+read_gotaway_totals <- function(path, sheet) {
+  raw <- read_xlsx(
+    path, sheet = sheet, col_names = FALSE, col_types = "text",
+    .name_repair = "minimal"
+  )
+  type_row <- which(apply(raw, 1, \(r) "GA" %in% r))[1]
+  types <- as.character(raw[type_row, ])
+  value_cols <- which(types %in% c("GA", "TB"))
+  label_col <- min(value_cols) - 1
+  fy_above <- tibble(fy = as.character(raw[type_row - 1, ])) %>% fill(fy) %>% pull(fy)
+  body <- raw[-seq_len(type_row), ]
+  body <- body[!is.na(body[[label_col]]), ]
+
+  map(value_cols, \(j) tibble(
+    label = body[[label_col]],
+    fiscal_year = as.integer(str_extract(coalesce(fy_above[j], label), "\\d{4}")),
+    type = recode(types[j], GA = "gotaway", TB = "turnback"),
+    count = as.numeric(body[[j]])
+  )) %>%
+    bind_rows() %>%
+    filter(!is.na(count))
+}
+
+gotaways_path <- here(
+  "Data", "raw", "cbp",
+  "usbp_gotaways_and_turnbacks_fy19_through_05.20.2026.xlsx"
+)
+
+gotaways_daily <- read_gotaways(gotaways_path, "Tab 1")
+
+gotaways_turnbacks <- gotaways_daily %>%
+  pivot_longer(c(gotaway, turnback), names_to = "type", values_to = "count") %>%
+  mutate(
+    month = floor_date(date, "month"),
+    month_complete = ceiling_date(date, "month") - 1 <= max(date)
+  ) %>%
+  select(fiscal_year, month, date, type, count, month_complete) %>%
+  arrange(date, type)
+
+# Daily rows must add up to the printed monthly (Tab 2) and fiscal-year
+# (Tab 2 "Nationwide Total" and Tab 3) totals, cell by cell.
+by_month <- gotaways_turnbacks %>%
+  count(fiscal_year, label = month.abb[month(month)], type, wt = count, name = "daily")
+by_year <- gotaways_turnbacks %>%
+  count(fiscal_year, type, wt = count, name = "daily")
+
+printed_month <- read_gotaway_totals(gotaways_path, "Tab 2")
+printed_total <- filter(printed_month, label == "Nationwide Total")
+printed_year <- read_gotaway_totals(gotaways_path, "Tab 3")
+
+month_check <- full_join(
+  by_month, filter(printed_month, label %in% month.abb),
+  by = c("fiscal_year", "label", "type")
+)
+year_check <- by_year %>%
+  full_join(select(printed_total, -label), by = c("fiscal_year", "type")) %>%
+  full_join(select(printed_year, fiscal_year, type, tab3 = count),
+            by = c("fiscal_year", "type"))
+
+# One known inconsistency in the source: May 2026 daily turnbacks sum to
+# 4,996, but the file prints 4,994 for the month and 60,382 (not 60,384)
+# for FY2026. The daily values are kept as published; any other mismatch
+# fails.
+stopifnot(
+  nrow(month_check) == 2 * n_distinct(gotaways_turnbacks$month),
+  nrow(year_check) == 2 * n_distinct(gotaways_turnbacks$fiscal_year),
+  !anyNA(month_check), !anyNA(year_check),
+  identical(
+    filter(month_check, daily != count) %>%
+      transmute(fiscal_year, label, type, gap = daily - count),
+    tibble(fiscal_year = 2026L, label = "May", type = "turnback", gap = 2)
+  ),
+  identical(
+    filter(year_check, daily != count | daily != tab3) %>%
+      transmute(fiscal_year, type, gap = daily - count, gap3 = daily - tab3),
+    tibble(fiscal_year = 2026L, type = "turnback", gap = 2, gap3 = 2)
+  )
+)
+
+# Vintage check: the earlier FOIA release (FY2019-2024, as of 10/4/24) must
+# match the newest release day by day on every date they share.
+gotaways_vintage <- inner_join(
+  gotaways_daily,
+  read_gotaways(
+    here("Data", "raw", "cbp", "usbp_gotaway_and_turnbacks_fy19-fy24.xlsx"),
+    "Sheet1"
+  ),
+  by = c("fiscal_year", "date")
+)
+stopifnot(
+  nrow(gotaways_vintage) == sum(gotaways_daily$fiscal_year <= 2024),
+  gotaways_vintage$gotaway.x == gotaways_vintage$gotaway.y,
+  gotaways_vintage$turnback.x == gotaways_vintage$turnback.y
+)
+
+write_rds(
+  gotaways_turnbacks,
+  here("Data", "clean", "gotaways_turnbacks.rds")
+)

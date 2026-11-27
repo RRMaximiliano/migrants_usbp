@@ -3,18 +3,24 @@
 
 # Migrants (USBC)
 
-U.S. Border Patrol apprehensions by citizenship, sector, and fiscal
-year, plus monthly CBP encounters. Fiscal year runs from October of one
-calendar year through September 30 of the next.
+U.S. Border Patrol apprehensions by citizenship, sector, and month, plus
+monthly CBP encounters and daily gotaways and turnbacks. Fiscal year
+runs from October of one calendar year through September 30 of the next.
 
 ## Pipeline
 
-1.  `00_download_data.R` downloads the public CBP files listed in its
-    registry into `Data/raw/cbp/`. It skips files that already exist.
-2.  `00_extract_data.R` builds the three datasets below and checks them
-    against the totals printed in each source. It stops if CBP revises a
-    file and a check no longer holds.
-3.  `01_nicaragua.R` draws the Nicaragua figures in `Figs/`.
+1.  `00_download_data.R` downloads the public CBP tables into
+    `Data/raw/cbp/`. It reads CBP’s Nationwide Encounters page for new
+    monthly releases, so a rerun picks up the latest month with no
+    edits. It skips files that already exist.
+2.  `00_extract_data.R` builds the table-based datasets below and checks
+    them against the totals printed in each source. It stops if CBP
+    revises a file and a check no longer holds.
+3.  `00_extract_records.R` downloads CBP’s person-level FOIA files
+    (about 2.4 GB) into `Data/raw/foia/`, which git ignores, and
+    collapses them to monthly counts. Only the counts are committed. The
+    first run takes a few minutes; later runs read a cache.
+4.  `01_nicaragua.R` draws the Nicaragua figures in `Figs/`.
 
 ## Datasets
 
@@ -119,6 +125,97 @@ encounters %>%
 #> 14        2026 U.S. Border Patrol                  0    121452
 #> 15        2027 Office of Field Operations          0     17309
 #> 16        2027 U.S. Border Patrol                  0     10581
+```
+
+### `Data/clean/apprehensions_records_monthly.rds`
+
+Monthly USBP Title 8 apprehensions by citizenship and sector, October
+2007 to August 2026, every country, built from CBP’s person-level FOIA
+files ([CBP Border Patrol
+Statistics](https://www.cbp.gov/document/foia-record/cbp-border-patrol-statistics)).
+One row per month, citizenship, and sector. Columns: `month`,
+`fiscal_year`, `citizenship`, `border`, `region`, `source_file`,
+`apprehensions`, `first_time`, and `previous_missing`.
+
+- Each month comes from one file. The registry in `00_extract_records.R`
+  lists them. March 2020 to May 2023 come from files without Title 42,
+  because the “encounter subject details” files for those months include
+  Title 42 expulsions.
+- The script checks every fiscal year against the official tables
+  (citizenship by sector, FY2008 to Aug 13, 2024) and every month
+  against the encounters CSV (FY2020 on). National totals for FY2008 to
+  FY2025 match within 0.03%. FY2026 does not: the May 2026 file has
+  9,632 records against 11,921 in the CSV, and October and November 2025
+  are about 1% low. The script warns on every run.
+- `apprehensions` counts events. A person caught three times counts
+  three times. `first_time` counts records whose number of previous
+  apprehensions is
+  0\. `previous_missing` counts records where that field is blank. So
+  `first_time` is a lower bound on first-time apprehensions and
+  `first_time + previous_missing` an upper bound. Both are `NA` for
+  FY2008 to FY2009 and March 2020 to May 2023, where the files lack the
+  field.
+- Spellings follow the FY2019-2024 FOIA tables (for example Turkiye).
+
+``` r
+records %>%
+  group_by(fiscal_year) %>%
+  summarise(
+    apprehensions = sum(apprehensions),
+    countries = n_distinct(citizenship[apprehensions > 0]),
+    first_time = sum(first_time)
+  )
+#> # A tibble: 19 × 4
+#>    fiscal_year apprehensions countries first_time
+#>          <int>         <int>     <int>      <int>
+#>  1        2008        723862       155         NA
+#>  2        2009        555944       161         NA
+#>  3        2010        463382       158     199451
+#>  4        2011        340252       165     153579
+#>  5        2012        364768       142     183083
+#>  6        2013        420789       144     219713
+#>  7        2014        486651       145     259409
+#>  8        2015        337117       136     176447
+#>  9        2016        415816       130     229977
+#> 10        2017        310531       141     172624
+#> 11        2018        404141       141     234216
+#> 12        2019        859501       148     507734
+#> 13        2020        207665       132         NA
+#> 14        2021        621472       146         NA
+#> 15        2022       1160143       171         NA
+#> 16        2023       1513414       177         NA
+#> 17        2024       1557319       172    1066824
+#> 18        2025        254114       154     182531
+#> 19        2026        107536       138      61000
+```
+
+### `Data/clean/gotaways_turnbacks.rds`
+
+Daily USBP gotaways and turnbacks, nationwide, October 1, 2018 to May
+20, 2026, from CBP’s FOIA release
+`usbp_gotaways_and_turnbacks_fy19_through_05.20.2026.xlsx`. A gotaway is
+a person seen crossing who was not apprehended; a turnback is a person
+seen crossing who returned. The file has no sector detail. Columns:
+`fiscal_year`, `month`, `date`, `type`, `count`, and `month_complete`
+(`FALSE` for May 2026). Gotaways are zero on 40 of the 44 days from
+April 6, 2026; no earlier year has a zero day, so read FY2026 gotaways
+with care.
+
+``` r
+gotaways %>%
+  count(fiscal_year, type, wt = count) %>%
+  pivot_wider(names_from = type, values_from = n)
+#> # A tibble: 8 × 3
+#>   fiscal_year gotaway turnback
+#>         <int>   <dbl>    <dbl>
+#> 1        2019  151466   100400
+#> 2        2020  136808   128987
+#> 3        2021  387398   175207
+#> 4        2022  606131   144700
+#> 5        2023  670674   137635
+#> 6        2024  250855   101896
+#> 7        2025   73355    93211
+#> 8        2026    9186    60384
 ```
 
 ## Nicaragua
