@@ -7,6 +7,20 @@ U.S. Border Patrol apprehensions by citizenship, sector, and month, plus
 monthly CBP encounters and daily gotaways and turnbacks. Fiscal year
 runs from October of one calendar year through September 30 of the next.
 
+## Which series to use
+
+- **Apprehensions by country and sector:** use
+  `apprehensions_records_monthly.rds`. It counts Title 8 apprehensions,
+  the same measure in every month from October 2007 to August 2026, for
+  every country.
+- **Title 42 expulsions** (March 2020 to May 2023) are a different legal
+  action with heavy repeat crossing. They are in
+  `encounters_monthly.rds` (21 named countries plus `OTHER`) and should
+  be reported next to Title 8, not added to it.
+- The two table-based apprehension panels are the official figures the
+  monthly panel is checked against. Don’t sum across years in
+  `apprehensions_2007_2020.rds`: its FY2020 includes Title 42.
+
 ## Pipeline
 
 1.  `00_download_data.R` downloads the public CBP tables into
@@ -74,7 +88,7 @@ apprehensions_t8 %>% count(year, wt = migrants, name = "apprehensions")
 #> 6  2024       1465060
 ```
 
-### `Data/clean/encounters_monthly_fy2020_fy2027.rds`
+### `Data/clean/encounters_monthly.rds`
 
 Monthly nationwide encounters, October 2019 to the latest month CBP has
 published, from CBP’s Nationwide Encounters files
@@ -152,9 +166,11 @@ One row per month, citizenship, and sector. Columns: `month`,
   apprehensions is
   0\. `previous_missing` counts records where that field is blank. So
   `first_time` is a lower bound on first-time apprehensions and
-  `first_time + previous_missing` an upper bound. Both are `NA` for
-  FY2008 to FY2009 and March 2020 to May 2023, where the files lack the
-  field.
+  `first_time + previous_missing` an upper bound. The blanks rise during
+  surges, so don’t treat them as zeros or drop them. Report the share
+  among filled records together with both bounds, as in the example
+  below. Both are `NA` for FY2008 to FY2009 and March 2020 to May 2023,
+  where the files lack the field.
 - Spellings follow the FY2019-2024 FOIA tables (for example Turkiye).
 
 ``` r
@@ -163,30 +179,34 @@ records %>%
   summarise(
     apprehensions = sum(apprehensions),
     countries = n_distinct(citizenship[apprehensions > 0]),
-    first_time = sum(first_time)
+    first_time = sum(first_time),
+    first_time_share = round(first_time / (apprehensions - sum(previous_missing)), 3),
+    share_lower = round(first_time / apprehensions, 3),
+    share_upper = round((first_time + sum(previous_missing)) / apprehensions, 3)
   )
-#> # A tibble: 19 × 4
-#>    fiscal_year apprehensions countries first_time
-#>          <int>         <int>     <int>      <int>
-#>  1        2008        723862       155         NA
-#>  2        2009        555944       161         NA
-#>  3        2010        463382       158     199451
-#>  4        2011        340252       165     153579
-#>  5        2012        364768       142     183083
-#>  6        2013        420789       144     219713
-#>  7        2014        486651       145     259409
-#>  8        2015        337117       136     176447
-#>  9        2016        415816       130     229977
-#> 10        2017        310531       141     172624
-#> 11        2018        404141       141     234216
-#> 12        2019        859501       148     507734
-#> 13        2020        207665       132         NA
-#> 14        2021        621472       146         NA
-#> 15        2022       1160143       171         NA
-#> 16        2023       1513414       177         NA
-#> 17        2024       1557319       172    1066824
-#> 18        2025        254114       154     182531
-#> 19        2026        107536       138      61000
+#> # A tibble: 19 × 7
+#>    fiscal_year apprehensions countries first_time first_time_share share_lower
+#>          <int>         <int>     <int>      <int>            <dbl>       <dbl>
+#>  1        2008        723862       155         NA           NA          NA    
+#>  2        2009        555944       161         NA           NA          NA    
+#>  3        2010        463382       158     199451            0.44        0.43 
+#>  4        2011        340252       165     153579            0.46        0.451
+#>  5        2012        364768       142     183083            0.512       0.502
+#>  6        2013        420789       144     219713            0.537       0.522
+#>  7        2014        486651       145     259409            0.593       0.533
+#>  8        2015        337117       136     176447            0.567       0.523
+#>  9        2016        415816       130     229977            0.623       0.553
+#> 10        2017        310531       141     172624            0.641       0.556
+#> 11        2018        404141       141     234216            0.669       0.58 
+#> 12        2019        859501       148     507734            0.768       0.591
+#> 13        2020        207665       132         NA           NA          NA    
+#> 14        2021        621472       146         NA           NA          NA    
+#> 15        2022       1160143       171         NA           NA          NA    
+#> 16        2023       1513414       177         NA           NA          NA    
+#> 17        2024       1557319       172    1066824            0.836       0.685
+#> 18        2025        254114       154     182531            0.718       0.718
+#> 19        2026        107536       138      61000            0.573       0.567
+#> # ℹ 1 more variable: share_upper <dbl>
 ```
 
 ### `Data/clean/gotaways_turnbacks.rds`
@@ -220,7 +240,11 @@ gotaways %>%
 
 ## Nicaragua
 
-Nationwide encounters of Nicaraguans, all components, Title 8 and Title
-42. The yearly figure uses the apprehensions panel for FY2007 to FY2019.
+The monthly figure shows nationwide encounters of Nicaraguans (all CBP
+components, Title 8 and Title 42) for the last three fiscal years. The
+regular-year figure shows the full monthly series from October 2019. The
+yearly figure stacks Border Patrol Title 8 apprehensions (FY2007 on),
+Border Patrol Title 42 expulsions, and port-of-entry encounters (both
+from FY2020), so the change in what is counted stays visible.
 
 <img src="Figs/encounters.png" alt="" width="4480" /><img src="Figs/regyear_encounters.png" alt="" width="4480" /><img src="Figs/encounters_yearly.png" alt="" width="4480" />

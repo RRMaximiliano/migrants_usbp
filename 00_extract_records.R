@@ -431,7 +431,7 @@ annual_check <- cells %>%
     .groups = "drop"
   )
 
-csv_monthly <- read_rds(here("Data", "clean", "encounters_monthly_fy2020_fy2027.rds")) %>%
+csv_monthly <- read_rds(here("Data", "clean", "encounters_monthly.rds")) %>%
   filter(component == "U.S. Border Patrol", authority == "Title 8") %>%
   count(month, wt = encounters, name = "csv")
 

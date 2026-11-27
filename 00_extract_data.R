@@ -209,7 +209,7 @@ stopifnot(nrow(t8_check) == 4, t8_check$csv == t8_check$foia)
 
 write_rds(
   encounters,
-  here("Data", "clean", "encounters_monthly_fy2020_fy2027.rds")
+  here("Data", "clean", "encounters_monthly.rds")
 )
 
 # Gotaways and turnbacks FY2019-2026TD (FOIA) -----------------------------
